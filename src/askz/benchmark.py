@@ -1,3 +1,14 @@
+"""Week 3 benchmark: compare BM25 with two embedding models using recall@k and MRR.
+
+Week 4 adds a hybrid system: BM25 + the multilingual model, fused with reciprocal rank fusion.
+
+Run from the repository root:
+    python src/askz/benchmark.py              # k = 5, writes docs/benchmark.md
+    python src/askz/benchmark.py --k 3
+    python src/askz/benchmark.py --verbose    # also print the missed question ids
+    python src/askz/benchmark.py --out docs/week4_benchmark.md
+"""
+
 import json
 import sys
 from pathlib import Path
@@ -5,14 +16,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bm25 as bm25_mod  # noqa: E402
 import embed as embed_mod  # noqa: E402
+import hybrid as hybrid_mod  # noqa: E402
 from chunk import load_chunks  # noqa: E402
 from evaluate import QUESTIONS_FILE, is_hit  # noqa: E402
 
 OUT_FILE = Path("docs/benchmark.md")
+POOL = 20  # each system returns this many chunks to the hybrid fusion
 LANGUAGES = (("all", "All"), ("en", "English"), ("ur-roman", "Roman Urdu"))
 
 
 def first_hit_rank(top, question):
+    """Position (1 = best) of the first correct chunk in top, or None if it is missing."""
     for rank, (_score, chunk) in enumerate(top, start=1):
         if is_hit(chunk, question):
             return rank
@@ -20,6 +34,8 @@ def first_hit_rank(top, question):
 
 
 def metrics(ranks):
+    """recall@k = share of questions with a correct chunk in the top k.
+    MRR = average of 1/rank of the first correct chunk (0 when it is missing)."""
     n = len(ranks)
     recall = sum(1 for r in ranks if r is not None) / n
     mrr = sum(1 / r for r in ranks if r is not None) / n
@@ -27,20 +43,34 @@ def metrics(ranks):
 
 
 def rank_all(search_fn, questions):
+    """Return a list of (question, rank) for one retrieval system."""
     return [(q, first_hit_rank(search_fn(q["question"]), q)) for q in questions]
 
 
 def systems(chunks, k):
+    """Yield (name, search function) for BM25, each embedding model and the hybrid."""
     bm25_index = bm25_mod.build_index(chunks)
     yield "BM25", lambda text: bm25_mod.search(text, chunks, bm25_index, k=k)
+    built = {}
     for key, model_name in embed_mod.MODELS.items():
         model, index = embed_mod.build_index(chunks, model_name)
+        built[key] = (model, index)
         yield (
             f"Embeddings: {key}",
             lambda text, model=model, index=index: embed_mod.search(
                 text, model, index, chunks, k=k
             ),
         )
+
+    # Week 4: BM25 + multilingual embeddings, fused with reciprocal rank fusion.
+    model, index = built["multilingual"]
+    pool = min(POOL, len(chunks))  # FAISS returns -1 ids if k is larger than the index
+    bm25_pool = lambda text: bm25_mod.search(text, chunks, bm25_index, k=pool)
+    embed_pool = lambda text: embed_mod.search(text, model, index, chunks, k=pool)
+    yield (
+        "Hybrid: BM25 + multilingual (RRF)",
+        lambda text: hybrid_mod.hybrid_search(text, [bm25_pool, embed_pool], k=k),
+    )
 
 
 def main():
@@ -49,6 +79,10 @@ def main():
     k = 5
     if "--k" in sys.argv:
         k = int(sys.argv[sys.argv.index("--k") + 1])
+
+    out_file = OUT_FILE
+    if "--out" in sys.argv:
+        out_file = Path(sys.argv[sys.argv.index("--out") + 1])
 
     questions = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))
     counts = {lang: sum(1 for q in questions if lang == "all" or q["lang"] == lang)
@@ -74,7 +108,7 @@ def main():
                 print(f"{name} / {strategy}: missed {missed}")
 
     lines = [
-        "# Week 3 benchmark",
+        "# Benchmark",
         "",
         f"Questions: {counts['all']} ({counts['en']} English, {counts['ur-roman']} Roman Urdu). "
         f"Each system returns its top {k} chunks.",
@@ -88,10 +122,10 @@ def main():
     lines += ["| " + " | ".join(row) + " |" for row in rows]
     text = "\n".join(lines) + "\n"
 
-    OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    OUT_FILE.write_text(text, encoding="utf-8")
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(text, encoding="utf-8")
     print(text)
-    print(f"Saved to {OUT_FILE}")
+    print(f"Saved to {out_file}")
 
 
 if __name__ == "__main__":

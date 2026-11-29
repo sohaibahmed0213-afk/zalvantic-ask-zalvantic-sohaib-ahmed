@@ -1,6 +1,7 @@
 """Week 3 benchmark: compare BM25 with two embedding models using recall@k and MRR.
 
 Week 4 adds a hybrid system: BM25 + the multilingual model, fused with reciprocal rank fusion.
+It also adds an optional cross-encoder reranker on top of the hybrid.
 
 Run from the repository root:
     python src/askz/benchmark.py              # k = 5, writes docs/benchmark.md
@@ -22,6 +23,8 @@ from evaluate import QUESTIONS_FILE, is_hit  # noqa: E402
 
 OUT_FILE = Path("docs/benchmark.md")
 POOL = 20  # each system returns this many chunks to the hybrid fusion
+RERANKER_MODEL = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+RERANK_POOL = 10  # the reranker re-scores this many fused chunks
 LANGUAGES = (("all", "All"), ("en", "English"), ("ur-roman", "Roman Urdu"))
 
 
@@ -48,7 +51,7 @@ def rank_all(search_fn, questions):
 
 
 def systems(chunks, k):
-    """Yield (name, search function) for BM25, each embedding model and the hybrid."""
+    """Yield (name, search function) for BM25, each embedding model, the hybrid and the reranker."""
     bm25_index = bm25_mod.build_index(chunks)
     yield "BM25", lambda text: bm25_mod.search(text, chunks, bm25_index, k=k)
     built = {}
@@ -70,6 +73,18 @@ def systems(chunks, k):
     yield (
         "Hybrid: BM25 + multilingual (RRF)",
         lambda text: hybrid_mod.hybrid_search(text, [bm25_pool, embed_pool], k=k),
+    )
+
+    # Week 4 (optional): re-score the fused top chunks with a cross-encoder.
+    from sentence_transformers import CrossEncoder
+
+    reranker = CrossEncoder(RERANKER_MODEL)
+    fused = lambda text: hybrid_mod.hybrid_search(
+        text, [bm25_pool, embed_pool], k=min(RERANK_POOL, len(chunks))
+    )
+    yield (
+        "Hybrid + reranker",
+        lambda text: hybrid_mod.rerank(text, fused(text), reranker, k=k),
     )
 
 

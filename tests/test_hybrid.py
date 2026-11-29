@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src" / "askz"))
-from hybrid import hybrid_search, rrf  # noqa: E402
+from hybrid import hybrid_search, rerank, rrf  # noqa: E402
 
 
 def make(chunk_ids):
@@ -46,3 +46,28 @@ def test_hybrid_search_calls_every_searcher():
     top = hybrid_search("hello", [s1, s2], k=1)
     assert seen == [("s1", "hello"), ("s2", "hello")]
     assert len(top) == 1
+    
+
+class FakeReranker:
+    """Scores a pair by how many words of the query appear in the text."""
+
+    def predict(self, pairs):
+        return [len(set(q.split()) & set(text.split())) for q, text in pairs]
+
+
+def test_rerank_puts_the_best_matching_chunk_first():
+    candidates = [
+        (0.9, {"id": "A", "text": "contact email phone"}),
+        (0.8, {"id": "B", "text": "project takes four weeks"}),
+    ]
+    top = rerank("how long does a project take weeks", candidates, FakeReranker(), k=2)
+    assert [chunk["id"] for _s, chunk in top] == ["B", "A"]
+
+
+def test_rerank_returns_at_most_k():
+    candidates = [(0.5, {"id": str(i), "text": "x"}) for i in range(5)]
+    assert len(rerank("x", candidates, FakeReranker(), k=3)) == 3
+
+
+def test_rerank_handles_empty_input():
+    assert rerank("x", [], FakeReranker()) == []

@@ -32,9 +32,21 @@ Hybrid search (BM25 + multilingual embeddings, RRF with c = 60, 20 chunks from e
 - Speed was not measured. The hybrid has to load the embedding model and encode every question, so it is heavier than BM25 alone.
 - With 45 questions, a difference of about 3 questions is small. I cannot say the hybrid is better than BM25 on questions outside this set.
 - The RRF constant (60) and the pool size (20) are common defaults, not tuned.
+## Reranker (optional experiment)
+I added a cross-encoder reranker (`cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`). It re-scores the top 10 chunks from the hybrid search and keeps the best 5. The full table is in `docs/week4_reranker_benchmark.md`.
 
-## Not done
-I did not add a cross-encoder reranker because of time. It is optional in the brief. If I try it later, I will measure whether it helps, especially for Roman Urdu.
+| Chunking | System | recall@5 All | MRR All | recall@5 English | recall@5 Roman Urdu | MRR Roman Urdu |
+|---|---|---|---|---|---|---|
+| heading (51 chunks) | Hybrid (RRF) | 0.91 | 0.72 | 0.94 | 0.83 | 0.65 |
+| heading (51 chunks) | Hybrid + reranker | 0.80 | 0.70 | 0.79 | 0.83 | 0.64 |
+| fixed (15 chunks) | Hybrid (RRF) | 0.80 | 0.55 | 0.82 | 0.75 | 0.43 |
+| fixed (15 chunks) | Hybrid + reranker | 0.87 | 0.77 | 0.91 | 0.75 | 0.67 |
+
+- On the heading chunks the reranker lowered recall@5 from 0.91 to 0.80, about 5 questions fewer, all of them English. Roman Urdu stayed the same. I did not adopt it.
+- On the fixed chunks it helped (recall@5 0.80 to 0.87, MRR 0.55 to 0.77), but BM25 alone already gets 0.89 there, and the fixed setup has only 15 large chunks, which makes a hit easier (see Week 2).
+- A guess I have not tested: the reranker was trained on longer web passages, so it may judge the short FAQ-style heading chunks badly.
+- Speed was not measured. The reranker adds one extra model pass over 10 chunks for every question.
+- The chosen setup does not change: hybrid search on the heading chunks.
 
 ## Next
 Week 5: pass the top 5 chunks to a prompt that answers only from the sources.

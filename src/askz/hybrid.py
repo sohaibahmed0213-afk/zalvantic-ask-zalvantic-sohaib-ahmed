@@ -25,3 +25,17 @@ def hybrid_search(query, searchers, k=5, c=60):
     Give each searcher a deeper list than k (for example 20) so the fusion has material to work with.
     """
     return rrf([search(query) for search in searchers], k=k, c=c)
+
+
+def rerank(query, results, reranker, k=5):
+    """Re-score candidate chunks with a cross-encoder and return the best k.
+
+    results: [(score, chunk), ...] from an earlier search step.
+    reranker: any object with predict([(query, text), ...]) that returns one score per pair.
+    """
+    if not results:
+        return []
+    chunks = [chunk for _score, chunk in results]
+    new_scores = reranker.predict([(query, chunk["text"]) for chunk in chunks])
+    ranked = sorted(zip(new_scores, chunks), key=lambda item: item[0], reverse=True)
+    return [(float(score), chunk) for score, chunk in ranked[:k]]

@@ -40,6 +40,7 @@ Week 4 done: hybrid search (BM25 + multilingual embeddings, reciprocal rank fusi
 - `src/askz/hybrid.py`: reciprocal rank fusion that combines several ranked result lists (Week 4)
 - `docs/benchmark.md`: the Week 3 benchmark results table and notes
 - `docs/week4_benchmark.md`: the benchmark table with the hybrid system (Week 4)
+- `docs/week4_reranker_benchmark.md`: the same table with the optional reranker added (Week 4)
 - `docs/week4.md`: the Week 4 report with the chosen setup and the numbers behind it
 - `tests/`: unit tests for chunking, the hit@k metric and rank fusion
 
@@ -81,4 +82,4 @@ The first run downloads two embedding models.
 - Week 1: Collected public text from zalvantic.com and cleaned it (removed menus, footers and duplicate lines). Wrote 45 questions with expected sources. Built a keyword-overlap search. It works well for English questions but is weak for Roman Urdu, because Roman Urdu words do not appear in the English notes. Embeddings in Week 3 should fix this.
 - Week 2: Split the notes into chunks in two ways (by heading: 51 chunks, fixed size with overlap: 15 chunks) and added BM25 search. Both strategies scored hit@3 = 38/45. Fixed size has fewer, larger chunks, which makes hit@3 easier, so I use heading chunking for now. BM25 only matches exact words, so Roman Urdu is still weak. Embeddings in Week 3 should help.
 - Week 3: Embedded the chunks with two models (multilingual and English-only) and built a FAISS index for each. Compared them with BM25 using recall@5 and MRR. On heading chunks BM25 was best overall (recall@5 0.84), the multilingual model was close (0.82), and the English-only model was weaker (0.69). On Roman Urdu the multilingual model (0.67) beat the English-only one (0.42) but stayed behind BM25 (0.83). In Week 4 I will combine BM25 and embeddings.
-- Week 4: Combined BM25 and the multilingual model with reciprocal rank fusion. On the heading chunks recall@5 rose from 0.84 (BM25) to 0.91, mostly on English questions. On Roman Urdu the recall stayed at 0.83 and the MRR fell from 0.74 to 0.65. The gain is about 3 questions out of 45, so it may be partly noise. I did not try a reranker.
+- Week 4: Combined BM25 and the multilingual model with reciprocal rank fusion. On the heading chunks recall@5 rose from 0.84 (BM25) to 0.91, mostly on English questions. On Roman Urdu the recall stayed at 0.83 and the MRR fell from 0.74 to 0.65. The gain is about 3 questions out of 45, so it may be partly noise. I also tried a cross-encoder reranker: it lowered recall@5 on the heading chunks (0.91 to 0.80), so I did not adopt it.

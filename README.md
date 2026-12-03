@@ -12,7 +12,7 @@ Built as part of the Zalvantic Internship Programme (AI / ML Engineering).
 | 2 | Split the knowledge into chunks and search it with BM25 | 15/11/2026 | Done |
 | 3 | Search by meaning, not only keywords | 22/11/2026 | Done |
 | 4 | Combine keyword and vector search and pick a winner | 29/11/2026 | Done |
-| 5 | Generate answers that stay inside the sources | 06/12/2026 | Not started |
+| 5 | Generate answers that stay inside the sources | 06/12/2026 | Done |
 | 6 | Make failure safe | 13/12/2026 | Not started |
 | 7 | Turn the pipeline into a service | 20/12/2026 | Not started |
 | 8 | Make it deployable by someone else | 27/12/2026 | Not started |
@@ -27,6 +27,8 @@ Week 3 done: embeddings with two models, a FAISS index, and a benchmark of BM25 
 
 Week 4 done: hybrid search (BM25 + multilingual embeddings, reciprocal rank fusion). The chosen setup reaches recall@5 = 0.91.
 
+Week 5 done: answers generated with Gemini from the 5 retrieved chunks, cited as `[1]`, `[2]`, with a fixed refusal when the sources do not answer. A manual check of 20 answers found no invented facts.
+
 ## Project structure
 
 - `data/raw/`: cleaned Markdown notes from the public Zalvantic website (home, FAQ, services, about, work, contact)
@@ -38,11 +40,20 @@ Week 4 done: hybrid search (BM25 + multilingual embeddings, reciprocal rank fusi
 - `src/askz/embed.py`: embeds the chunks with a sentence-transformers model and searches them with a FAISS index (Week 3)
 - `src/askz/benchmark.py`: compares BM25, both embedding models and the hybrid with recall@5 and MRR (Week 3, hybrid added in Week 4)
 - `src/askz/hybrid.py`: reciprocal rank fusion that combines several ranked result lists (Week 4)
+- `src/askz/pipeline.py`: builds the hybrid retriever used by the answer step (Week 5)
+- `src/askz/normalize.py`: fixes common Roman Urdu spellings before search (Week 5)
+- `src/askz/answer.py`: builds the prompt from numbered sources, checks citations and returns the answer or the refusal (Week 5)
+- `src/askz/llm.py`: calls the Gemini API, reading `GEMINI_API_KEY` from the environment (Week 5)
+- `src/askz/ask_cli.py`: asks one question from the terminal and prints the answer with its sources (Week 5)
+- `src/askz/compare_normalization.py`: Roman Urdu recall@5 with and without normalisation (Week 5)
+- `src/askz/manual_check.py`: answers 20 questions and writes the manual-check table (Week 5)
 - `docs/benchmark.md`: the Week 3 benchmark results table and notes
 - `docs/week4_benchmark.md`: the benchmark table with the hybrid system (Week 4)
 - `docs/week4_reranker_benchmark.md`: the same table with the optional reranker added (Week 4)
 - `docs/week4.md`: the Week 4 report with the chosen setup and the numbers behind it
-- `tests/`: unit tests for chunking, the hit@k metric and rank fusion
+- `docs/week5.md`: the Week 5 report
+- `docs/week5_manual_check.md`: 20 answers checked by hand against their source text (Week 5)
+- `tests/`: unit tests for chunking, the hit@k metric, rank fusion, normalisation and answer checks
 
 ## Run the search (Week 1)
 
@@ -77,9 +88,23 @@ Build the chunks and run the benchmark:
 
 The first run downloads two embedding models.
 
+## Ask a question (Week 5)
+
+Install the Gemini package and set your API key in the environment (never in the repo):
+
+    pip install google-genai
+    $env:GEMINI_API_KEY = "<your key>"
+
+Ask a question:
+
+    python src/askz/ask_cli.py "How long does a typical project take?"
+
+The answer cites its sources like `[1]`. When the sources do not answer, the output is `I don't have that information.`
+
 ## Learning log
 
 - Week 1: Collected public text from zalvantic.com and cleaned it (removed menus, footers and duplicate lines). Wrote 45 questions with expected sources. Built a keyword-overlap search. It works well for English questions but is weak for Roman Urdu, because Roman Urdu words do not appear in the English notes. Embeddings in Week 3 should fix this.
 - Week 2: Split the notes into chunks in two ways (by heading: 51 chunks, fixed size with overlap: 15 chunks) and added BM25 search. Both strategies scored hit@3 = 38/45. Fixed size has fewer, larger chunks, which makes hit@3 easier, so I use heading chunking for now. BM25 only matches exact words, so Roman Urdu is still weak. Embeddings in Week 3 should help.
 - Week 3: Embedded the chunks with two models (multilingual and English-only) and built a FAISS index for each. Compared them with BM25 using recall@5 and MRR. On heading chunks BM25 was best overall (recall@5 0.84), the multilingual model was close (0.82), and the English-only model was weaker (0.69). On Roman Urdu the multilingual model (0.67) beat the English-only one (0.42) but stayed behind BM25 (0.83). In Week 4 I will combine BM25 and embeddings.
 - Week 4: Combined BM25 and the multilingual model with reciprocal rank fusion. On the heading chunks recall@5 rose from 0.84 (BM25) to 0.91, mostly on English questions. On Roman Urdu the recall stayed at 0.83 and the MRR fell from 0.74 to 0.65. The gain is about 3 questions out of 45, so it may be partly noise. I also tried a cross-encoder reranker: it lowered recall@5 on the heading chunks (0.91 to 0.80), so I did not adopt it.
+- Week 5: Added answer generation with Gemini. The prompt allows only the 5 retrieved chunks, asks for a `[n]` citation after every sentence and a fixed refusal otherwise. A manual check of 20 answers (8 English, 8 Roman Urdu, 4 out of scope) found no invented facts. Problems: one false refusal, two English answers to Roman Urdu questions and two typos. My first Roman Urdu normalisation lowercased and removed punctuation and lowered recall@5 from 0.83 to 0.67; keeping case and punctuation brought it back to 0.83, so normalisation gives no gain on 12 questions.

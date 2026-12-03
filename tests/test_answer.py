@@ -28,7 +28,7 @@ def test_cited_numbers_ignores_numbers_that_do_not_exist():
 
 
 def test_refusal_is_detected_with_a_curly_apostrophe():
-    assert is_refusal("I don\u2019t have that information.")
+    assert is_refusal("I don’t have that information.")
     assert not is_refusal("Projects take 2 to 8 weeks [1].")
 
 
@@ -62,5 +62,5 @@ def test_roman_urdu_question_is_normalised_for_search_but_not_for_the_prompt():
 
     prompts = []
     answer_question("Kia aap support dety hy?", spy_retrieve, lambda p: prompts.append(p) or "Haan [2].")
-    assert seen["query"] == "kya aap support dety hai"
+    assert seen["query"] == "kya aap support dety hai?"
     assert "Question: Kia aap support dety hy?" in prompts[0]

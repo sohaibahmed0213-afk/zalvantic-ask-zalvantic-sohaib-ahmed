@@ -6,15 +6,15 @@ from normalize import looks_like_roman_urdu, normalize_query  # noqa: E402
 
 
 def test_spelling_variants_become_one_spelling():
-    assert normalize_query("Kia aap design ka kaam krte hy?") == "kya aap design ka kaam karte hai"
+    assert normalize_query("Kia aap design ka kaam krte hy?") == "kya aap design ka kaam karte hai?"
 
 
 def test_stretched_letters_are_shortened():
-    assert normalize_query("Kyaaaa aap website banate hain???") == "kya aap website banate hain"
+    assert normalize_query("Kyaaaa aap website banate hain???") == "kya aap website banate hain???"
 
 
-def test_punctuation_and_case_are_removed():
-    assert normalize_query("Ek PROJECT mein kitna waqt lagta hai?!") == "ek project mein kitna waqt lagta hai"
+def test_case_and_punctuation_are_kept():
+    assert normalize_query("Ek PROJECT mein kitna waqt lagta hai?!") == "Ek PROJECT mein kitna waqt lagta hai?!"
 
 
 def test_english_questions_are_not_changed():

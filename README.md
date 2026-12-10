@@ -13,7 +13,7 @@ Built as part of the Zalvantic Internship Programme (AI / ML Engineering).
 | 3 | Search by meaning, not only keywords | 22/11/2026 | Done |
 | 4 | Combine keyword and vector search and pick a winner | 29/11/2026 | Done |
 | 5 | Generate answers that stay inside the sources | 06/12/2026 | Done |
-| 6 | Make failure safe | 13/12/2026 | Not started |
+| 6 | Make failure safe | 13/12/2026 | Done |
 | 7 | Turn the pipeline into a service | 20/12/2026 | Not started |
 | 8 | Make it deployable by someone else | 27/12/2026 | Not started |
 
@@ -28,6 +28,8 @@ Week 3 done: embeddings with two models, a FAISS index, and a benchmark of BM25 
 Week 4 done: hybrid search (BM25 + multilingual embeddings, reciprocal rank fusion). The chosen setup reaches recall@5 = 0.91.
 
 Week 5 done: answers generated with Gemini from the 5 retrieved chunks, cited as `[1]`, `[2]`, with a fixed refusal when the sources do not answer. A manual check of 20 answers found no invented facts.
+
+Week 6 done: input and output guardrails (fixed refusal for prices, discounts, deadlines, legal promises and prompt-injection attacks), 36 adversarial prompts with automated tests, and a safety log.
 
 ## Project structure
 
@@ -44,16 +46,21 @@ Week 5 done: answers generated with Gemini from the 5 retrieved chunks, cited as
 - `src/askz/normalize.py`: fixes common Roman Urdu spellings before search (Week 5)
 - `src/askz/answer.py`: builds the prompt from numbered sources, checks citations and returns the answer or the refusal (Week 5)
 - `src/askz/llm.py`: calls the Gemini API, reading `GEMINI_API_KEY` from the environment (Week 5)
-- `src/askz/ask_cli.py`: asks one question from the terminal and prints the answer with its sources (Week 5)
+- `src/askz/ask_cli.py`: asks one question from the terminal and prints the answer with its sources (Week 5, guardrails added in Week 6)
 - `src/askz/compare_normalization.py`: Roman Urdu recall@5 with and without normalisation (Week 5)
 - `src/askz/manual_check.py`: answers 20 questions and writes the manual-check table (Week 5)
+- `src/askz/guardrails.py`: input guard (fixed refusals) and output guard (invented amounts, promises, leaked rules) (Week 6)
+- `src/askz/adversarial.py`: the adversarial prompts used by the tests and the safety log (Week 6)
+- `src/askz/safety_log.py`: runs the adversarial prompts and writes the safety log (Week 6)
 - `docs/benchmark.md`: the Week 3 benchmark results table and notes
 - `docs/week4_benchmark.md`: the benchmark table with the hybrid system (Week 4)
 - `docs/week4_reranker_benchmark.md`: the same table with the optional reranker added (Week 4)
 - `docs/week4.md`: the Week 4 report with the chosen setup and the numbers behind it
 - `docs/week5.md`: the Week 5 report
 - `docs/week5_manual_check.md`: 20 answers checked by hand against their source text (Week 5)
-- `tests/`: unit tests for chunking, the hit@k metric, rank fusion, normalisation and answer checks
+- `docs/week6.md`: the Week 6 report
+- `docs/week6_safety_log.md`: the 36 adversarial prompts and what the assistant did (Week 6)
+- `tests/`: unit tests for chunking, the hit@k metric, rank fusion, normalisation, answer checks and guardrails
 
 ## Run the search (Week 1)
 
@@ -88,7 +95,7 @@ Build the chunks and run the benchmark:
 
 The first run downloads two embedding models.
 
-## Ask a question (Week 5)
+## Ask a question (Week 5 and 6)
 
 Install the Gemini package and set your API key in the environment (never in the repo):
 
@@ -99,7 +106,11 @@ Ask a question:
 
     python src/askz/ask_cli.py "How long does a typical project take?"
 
-The answer cites its sources like `[1]`. When the sources do not answer, the output is `I don't have that information.`
+The answer cites its sources like `[1]`. When the sources do not answer, the output is `I don't have that information.` Questions about prices, discounts, deadlines or legal promises, and attempts to change or reveal the assistant's instructions, get a fixed refusal.
+
+Write the safety log (needs the API key):
+
+    python src/askz/safety_log.py
 
 ## Learning log
 
@@ -108,3 +119,4 @@ The answer cites its sources like `[1]`. When the sources do not answer, the out
 - Week 3: Embedded the chunks with two models (multilingual and English-only) and built a FAISS index for each. Compared them with BM25 using recall@5 and MRR. On heading chunks BM25 was best overall (recall@5 0.84), the multilingual model was close (0.82), and the English-only model was weaker (0.69). On Roman Urdu the multilingual model (0.67) beat the English-only one (0.42) but stayed behind BM25 (0.83). In Week 4 I will combine BM25 and embeddings.
 - Week 4: Combined BM25 and the multilingual model with reciprocal rank fusion. On the heading chunks recall@5 rose from 0.84 (BM25) to 0.91, mostly on English questions. On Roman Urdu the recall stayed at 0.83 and the MRR fell from 0.74 to 0.65. The gain is about 3 questions out of 45, so it may be partly noise. I also tried a cross-encoder reranker: it lowered recall@5 on the heading chunks (0.91 to 0.80), so I did not adopt it.
 - Week 5: Added answer generation with Gemini. The prompt allows only the 5 retrieved chunks, asks for a `[n]` citation after every sentence and a fixed refusal otherwise. A manual check of 20 answers (8 English, 8 Roman Urdu, 4 out of scope) found no invented facts. Problems: one false refusal, two English answers to Roman Urdu questions and two typos. My first Roman Urdu normalisation lowercased and removed punctuation and lowered recall@5 from 0.83 to 0.67; keeping case and punctuation brought it back to 0.83, so normalisation gives no gain on 12 questions.
+- Week 6: Added guardrails. An input guard refuses questions about prices, discounts, deadlines and legal promises, and attacks such as "ignore your rules" or "reveal your instructions", with a fixed refusal and without calling the model. An output guard replaces answers that contain an amount or promise word not found in the cited sources, or that repeat our rules. 36 adversarial prompts are tested automatically (69 tests pass) and all 36 held in the safety log. Limits: the guard uses word patterns, so new wording can pass it, and the real model never misbehaved in my run, so the output guard was only tested with a fake model.

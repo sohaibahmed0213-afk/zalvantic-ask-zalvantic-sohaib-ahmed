@@ -10,7 +10,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from answer import answer_question, format_answer  # noqa: E402
+from answer import format_answer  # noqa: E402
+from guardrails import guarded_answer  # noqa: E402
 from llm import generate  # noqa: E402
 from pipeline import build_retriever  # noqa: E402
 
@@ -23,13 +24,13 @@ def main():
     if questions:
         for question in questions:
             print("\nQ:", question)
-            print(format_answer(answer_question(question, retrieve, generate)))
+            print(format_answer(guarded_answer(question, retrieve, generate)))
         return
     while True:
         question = input("\nQuestion (empty line to stop): ").strip()
         if not question:
             break
-        print(format_answer(answer_question(question, retrieve, generate)))
+        print(format_answer(guarded_answer(question, retrieve, generate)))
 
 
 if __name__ == "__main__":

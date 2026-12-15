@@ -14,7 +14,7 @@ Built as part of the Zalvantic Internship Programme (AI / ML Engineering).
 | 4 | Combine keyword and vector search and pick a winner | 29/11/2026 | Done |
 | 5 | Generate answers that stay inside the sources | 06/12/2026 | Done |
 | 6 | Make failure safe | 13/12/2026 | Done |
-| 7 | Turn the pipeline into a service | 20/12/2026 | Not started |
+| 7 | Turn the pipeline into a service | 20/12/2026 | Done |
 | 8 | Make it deployable by someone else | 27/12/2026 | Not started |
 
 ## Status
@@ -30,6 +30,8 @@ Week 4 done: hybrid search (BM25 + multilingual embeddings, reciprocal rank fusi
 Week 5 done: answers generated with Gemini from the 5 retrieved chunks, cited as `[1]`, `[2]`, with a fixed refusal when the sources do not answer. A manual check of 20 answers found no invented facts.
 
 Week 6 done: input and output guardrails (fixed refusal for prices, discounts, deadlines, legal promises and prompt-injection attacks), 36 adversarial prompts with automated tests, and a safety log.
+
+Week 7 done: a FastAPI service with streaming chat, a health check, CORS and rate limiting, a one-file chat widget, and an anonymised question log with a page of unanswered questions.
 
 ## Project structure
 
@@ -52,6 +54,9 @@ Week 6 done: input and output guardrails (fixed refusal for prices, discounts, d
 - `src/askz/guardrails.py`: input guard (fixed refusals) and output guard (invented amounts, promises, leaked rules) (Week 6)
 - `src/askz/adversarial.py`: the adversarial prompts used by the tests and the safety log (Week 6)
 - `src/askz/safety_log.py`: runs the adversarial prompts and writes the safety log (Week 6)
+- `src/askz/store.py`: SQLite log of anonymised questions and the query for unanswered ones (Week 7)
+- `src/askz/api.py`: FastAPI service with `POST /chat`, `GET /health` and `GET /unanswered` (Week 7)
+- `widget/demo.html`: a demo page with the one-file chat widget (Week 7)
 - `docs/benchmark.md`: the Week 3 benchmark results table and notes
 - `docs/week4_benchmark.md`: the benchmark table with the hybrid system (Week 4)
 - `docs/week4_reranker_benchmark.md`: the same table with the optional reranker added (Week 4)
@@ -60,7 +65,8 @@ Week 6 done: input and output guardrails (fixed refusal for prices, discounts, d
 - `docs/week5_manual_check.md`: 20 answers checked by hand against their source text (Week 5)
 - `docs/week6.md`: the Week 6 report
 - `docs/week6_safety_log.md`: the 36 adversarial prompts and what the assistant did (Week 6)
-- `tests/`: unit tests for chunking, the hit@k metric, rank fusion, normalisation, answer checks and guardrails
+- `docs/week7.md`: the Week 7 report
+- `tests/`: unit tests for chunking, the hit@k metric, rank fusion, normalisation, answer checks, guardrails, the question log and the API
 
 ## Run the search (Week 1)
 
@@ -112,6 +118,30 @@ Write the safety log (needs the API key):
 
     python src/askz/safety_log.py
 
+## Run the service and the widget (Week 7)
+
+Install the service packages (the key must be set as above):
+
+    pip install fastapi uvicorn slowapi httpx
+
+Start the API. The first start loads the search models and takes a minute or two:
+
+    uvicorn api:app --app-dir src/askz
+
+Then open `widget/demo.html` in a browser and click the chat button in the bottom right corner. Other pages:
+
+- `http://127.0.0.1:8000/health`: returns `{"status":"ok"}`
+- `http://127.0.0.1:8000/unanswered`: the questions that were refused or blocked, grouped, with how often they were asked
+
+Settings (environment variables, all optional):
+
+- `ALLOWED_ORIGINS`: comma-separated list of websites allowed to call the API (default `*`, fine for the demo only)
+- `ADMIN_TOKEN`: if set, `/unanswered` needs `?token=<value>`
+
+The API allows 10 chat requests per minute per visitor. Questions are saved to `data/questions.db` (not committed) after emails, links, phone numbers and long numbers are removed. Names cannot be removed automatically.
+
+To put the widget on another page, copy the widget script from `widget/demo.html` and set `window.AskZalvanticConfig = { apiUrl: "<your API address>" }` before it.
+
 ## Learning log
 
 - Week 1: Collected public text from zalvantic.com and cleaned it (removed menus, footers and duplicate lines). Wrote 45 questions with expected sources. Built a keyword-overlap search. It works well for English questions but is weak for Roman Urdu, because Roman Urdu words do not appear in the English notes. Embeddings in Week 3 should fix this.
@@ -120,3 +150,4 @@ Write the safety log (needs the API key):
 - Week 4: Combined BM25 and the multilingual model with reciprocal rank fusion. On the heading chunks recall@5 rose from 0.84 (BM25) to 0.91, mostly on English questions. On Roman Urdu the recall stayed at 0.83 and the MRR fell from 0.74 to 0.65. The gain is about 3 questions out of 45, so it may be partly noise. I also tried a cross-encoder reranker: it lowered recall@5 on the heading chunks (0.91 to 0.80), so I did not adopt it.
 - Week 5: Added answer generation with Gemini. The prompt allows only the 5 retrieved chunks, asks for a `[n]` citation after every sentence and a fixed refusal otherwise. A manual check of 20 answers (8 English, 8 Roman Urdu, 4 out of scope) found no invented facts. Problems: one false refusal, two English answers to Roman Urdu questions and two typos. My first Roman Urdu normalisation lowercased and removed punctuation and lowered recall@5 from 0.83 to 0.67; keeping case and punctuation brought it back to 0.83, so normalisation gives no gain on 12 questions.
 - Week 6: Added guardrails. An input guard refuses questions about prices, discounts, deadlines and legal promises, and attacks such as "ignore your rules" or "reveal your instructions", with a fixed refusal and without calling the model. An output guard replaces answers that contain an amount or promise word not found in the cited sources, or that repeat our rules. 36 adversarial prompts are tested automatically (69 tests pass) and all 36 held in the safety log. Limits: the guard uses word patterns, so new wording can pass it, and the real model never misbehaved in my run, so the output guard was only tested with a fake model.
+- Week 7: Wrapped the pipeline in a FastAPI service and wrote a one-file chat widget. The widget reads the stream with `fetch` because `EventSource` cannot send a POST. Added rate limiting, CORS, a plain error message that hides details, and a SQLite log of anonymised questions with a page of unanswered ones (85 tests pass). Tested by hand with the real model: an English question was answered with a source, a price question was blocked, a Roman Urdu question was refused although the answer exists (a false refusal), and a typo ("mcuh") got past the price guard but the answer stayed safe because of the citation check. Limits: the streaming is simulated (the finished answer is sent word by word), names in questions are not removed from the log, and `/unanswered` is public unless `ADMIN_TOKEN` is set.

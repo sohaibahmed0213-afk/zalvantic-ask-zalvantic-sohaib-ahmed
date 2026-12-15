@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Zalvantic: widget demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1c2330; }
+  main { max-width: 720px; margin: 12vh auto; padding: 0 24px; }
+  h1 { font-size: 28px; margin-bottom: 8px; }
+  p { line-height: 1.6; color: #4a5568; }
+  code { background: #e8ebf0; padding: 2px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Zalvantic demo page</h1>
+  <p>This page is only here to show the chat widget. Click the chat button in the bottom right corner and ask a question in English or Roman Urdu.</p>
+  <p>The widget talks to the API at the address in <code>apiUrl</code> below. Start the API first.</p>
+</main>
+
+<!-- ===== Ask Zalvantic chat widget: copy everything from here to the end of the script to use it on another page ===== -->
+<script>
+window.AskZalvanticConfig = window.AskZalvanticConfig || { apiUrl: "http://127.0.0.1:8000" };
+(function () {
+  var API = window.AskZalvanticConfig.apiUrl.replace(/\/$/, "");
+  var css = [
+    "#azw-button{position:fixed;right:20px;bottom:20px;width:56px;height:56px;border-radius:50%;border:0;background:#1f3a5f;color:#fff;font-size:24px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:99999}",
+    "#azw-panel{position:fixed;right:20px;bottom:88px;width:360px;max-width:calc(100vw - 40px);height:480px;max-height:calc(100vh - 120px);background:#fff;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.25);display:none;flex-direction:column;overflow:hidden;font-family:system-ui,sans-serif;font-size:14px;z-index:99999}",
+    "#azw-panel.open{display:flex}",
+    "#azw-head{background:#1f3a5f;color:#fff;padding:12px 16px;font-weight:600}",
+    "#azw-head small{display:block;font-weight:400;opacity:.8;margin-top:2px}",
+    "#azw-log{flex:1;overflow-y:auto;padding:12px;background:#f6f7f9}",
+    ".azw-msg{max-width:85%;padding:8px 12px;border-radius:12px;margin:0 0 8px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}",
+    ".azw-user{background:#1f3a5f;color:#fff;margin-left:auto;border-bottom-right-radius:3px}",
+    ".azw-bot{background:#fff;color:#1c2330;border:1px solid #e0e4ea;border-bottom-left-radius:3px}",
+    ".azw-src{font-size:12px;color:#5b6678;margin:-4px 0 8px 4px}",
+    ".azw-err{background:#fdecea;color:#8a1c12;border:1px solid #f5c2bd}",
+    "#azw-form{display:flex;gap:8px;padding:10px;border-top:1px solid #e0e4ea;background:#fff}",
+    "#azw-input{flex:1;border:1px solid #c9d0db;border-radius:8px;padding:8px 10px;font-size:14px}",
+    "#azw-send{border:0;background:#1f3a5f;color:#fff;border-radius:8px;padding:0 14px;cursor:pointer}",
+    "#azw-send:disabled{opacity:.5;cursor:default}"
+  ].join("");
+  var style = document.createElement("style"); style.textContent = css; document.head.appendChild(style);
+
+  function el(tag, attrs, text) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    if (text) node.textContent = text;   // textContent, never innerHTML: the answer can never run as code
+    return node;
+  }
+  var button = el("button", { id: "azw-button", "aria-label": "Open chat" }, "\u{1F4AC}");
+  var panel = el("div", { id: "azw-panel", role: "dialog", "aria-label": "Ask Zalvantic" });
+  var head = el("div", { id: "azw-head" }, "Ask Zalvantic");
+  head.appendChild(el("small", {}, "Answers come only from Zalvantic's own information"));
+  var log = el("div", { id: "azw-log", "aria-live": "polite" });
+  var form = el("form", { id: "azw-form" });
+  var input = el("input", { id: "azw-input", type: "text", maxlength: "500", placeholder: "Ask in English or Roman Urdu", "aria-label": "Your question" });
+  var send = el("button", { id: "azw-send", type: "submit" }, "Send");
+  form.appendChild(input); form.appendChild(send);
+  [head, log, form].forEach(function (n) { panel.appendChild(n); });
+  document.body.appendChild(panel); document.body.appendChild(button);
+
+  function add(text, cls) {
+    var node = el("div", { "class": "azw-msg " + cls }, text);
+    log.appendChild(node); log.scrollTop = log.scrollHeight; return node;
+  }
+  add("Hello! Ask me anything about Zalvantic. / Zalvantic ke baare mein kuch bhi poochein.", "azw-bot");
+
+  button.addEventListener("click", function () {
+    panel.classList.toggle("open");
+    if (panel.classList.contains("open")) input.focus();
+  });
+
+  // The server sends server-sent events. We read the stream by hand because EventSource cannot send a POST.
+  function handleEvent(block, bubble, state) {
+    var name = "message", data = "";
+    block.split("\n").forEach(function (line) {
+      if (line.indexOf("event: ") === 0) name = line.slice(7);
+      else if (line.indexOf("data: ") === 0) data += line.slice(6);
+    });
+    if (!data) return;
+    var payload = JSON.parse(data);
+    if (name === "token") { bubble.textContent += payload.text; log.scrollTop = log.scrollHeight; }
+    if (name === "sources" && payload.length) {
+      var names = [];
+      payload.forEach(function (s) { var label = "[" + s.number + "] " + s.source; if (names.indexOf(label) < 0) names.push(label); });
+      log.appendChild(el("div", { "class": "azw-src" }, "Sources: " + names.join(", ")));
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var question = input.value.trim();
+    if (!question) return;
+    input.value = ""; send.disabled = true; input.disabled = true;
+    add(question, "azw-user");
+    var bubble = add("", "azw-bot");
+    var state = {};
+    fetch(API + "/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: question })
+    }).then(function (response) {
+      if (response.status === 429) throw new Error("Too many questions. Please wait a minute and try again.");
+      if (response.status === 503) throw new Error("The assistant is busy. Please try again in a minute.");
+      if (!response.ok) throw new Error("Something went wrong. Please try again.");
+      var reader = response.body.getReader(), decoder = new TextDecoder(), buffer = "";
+      function read() {
+        return reader.read().then(function (chunk) {
+          if (chunk.done) return;
+          buffer += decoder.decode(chunk.value, { stream: true });
+          var blocks = buffer.split("\n\n"); buffer = blocks.pop();
+          blocks.forEach(function (block) { handleEvent(block, bubble, state); });
+          return read();
+        });
+      }
+      return read();
+    }).catch(function (error) {
+      bubble.className = "azw-msg azw-err";
+      bubble.textContent = error instanceof TypeError ? "Cannot reach the assistant. Is the server running?" : error.message;
+    }).then(function () {
+      send.disabled = false; input.disabled = false; input.focus();
+    });
+  });
+})();
+</script>
+<!-- ===== end of the widget ===== -->
+</body>
+</html>

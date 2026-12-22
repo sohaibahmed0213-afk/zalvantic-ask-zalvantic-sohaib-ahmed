@@ -1,8 +1,138 @@
 # Ask Zalvantic
 
-An AI sales and support assistant that answers client questions about Zalvantic, with sources, in English and Roman Urdu.
+![CI](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/actions/workflows/ci.yml/badge.svg)
+
+An AI sales and support assistant that answers client questions about Zalvantic, with sources, in English and Roman Urdu. It only answers from Zalvantic's own public information, cites every sentence, and refuses when the sources do not answer.
 
 Built as part of the Zalvantic Internship Programme (AI / ML Engineering).
+
+**Demo video:** _link added before submission_
+
+## How it works
+
+```
+ question (English or Roman Urdu)
+        |
+        v
+ input guard ---- price / discount / deadline / legal / attack --> fixed refusal
+        |
+        v
+ normalise Roman Urdu spellings
+        |
+        v
+ hybrid search: BM25 + multilingual embeddings (FAISS), fused with reciprocal rank fusion
+        |
+        v
+ top 5 chunks -> numbered-source prompt -> Gemini
+        |
+        v
+ citation check + output guard ---- no valid citation / invented amount or promise --> "I don't have that information."
+        |
+        v
+ answer with [1], [2] citations
+```
+
+The pipeline is served by a FastAPI service (`POST /chat`, streamed as server-sent events). A one-file chat widget talks to it. Every question is saved, anonymised, to SQLite, and `/unanswered` lists the ones the assistant could not answer.
+
+## Quick start with Docker
+
+You need Docker and a free Gemini API key (create one at https://aistudio.google.com/apikey). The first build downloads PyTorch and the embedding model, so plan for about 5 to 10 minutes depending on your internet.
+
+    git clone https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed.git
+    cd zalvantic-ask-zalvantic-sohaib-ahmed
+
+Put your key in a file named `.env` (it is ignored by git, never commit it). Windows PowerShell:
+
+    Set-Content .env "GEMINI_API_KEY=paste-your-key-here"
+
+macOS or Linux:
+
+    echo "GEMINI_API_KEY=paste-your-key-here" > .env
+
+Start the service:
+
+    docker compose up --build
+
+When the log says `Application startup complete`, open `widget/demo.html` in your browser, click the chat button in the bottom right corner and ask a question. You can also open:
+
+- `http://127.0.0.1:8000/health`: returns `{"status":"ok"}`
+- `http://127.0.0.1:8000/unanswered`: questions that were refused or blocked
+
+Stop it with `Ctrl+C`, then `docker compose down`. The question log lives inside the container, so `docker compose down` deletes it.
+
+## Quick start without Docker
+
+Use Python 3.11. Install the packages and set the key in the environment (never in the repo):
+
+    pip install -r requirements.txt
+    $env:GEMINI_API_KEY = "<your key>"
+    uvicorn api:app --app-dir src/askz
+
+Run the tests and the lint check (the same two commands run in GitHub Actions):
+
+    pytest -q
+    ruff check --isolated --select E4,E7,E9,F --ignore E731 src tests
+
+Ask one question from the terminal:
+
+    python src/askz/ask_cli.py "How long does a typical project take?"
+
+## Settings
+
+All settings are environment variables.
+
+| Variable | Needed | Meaning |
+|---|---|---|
+| `GEMINI_API_KEY` | yes | Your Gemini API key |
+| `ALLOWED_ORIGINS` | no | Comma-separated websites allowed to call the API (default `*`, fine for the demo only) |
+| `ADMIN_TOKEN` | no | If set, `/unanswered` needs `?token=<value>` |
+
+The API allows 10 chat requests per minute per visitor. To put the widget on another page, copy the widget script from `widget/demo.html` and set `window.AskZalvanticConfig = { apiUrl: "<your API address>" }` before it.
+
+## Results
+
+Retrieval, measured on 45 questions (12 in Roman Urdu), recall@5 on heading chunks:
+
+| Search | All questions | Roman Urdu only |
+|---|---|---|
+| BM25 | 0.84 | 0.83 |
+| Multilingual embeddings | 0.82 | 0.67 |
+| English-only embeddings | 0.69 | 0.42 |
+| **Hybrid (BM25 + multilingual, chosen)** | **0.91** | 0.83 |
+| Hybrid + cross-encoder reranker | 0.80 | n/a |
+
+The hybrid gain is about 3 questions out of 45, so part of it may be noise. The reranker lowered the score, so it was not adopted.
+
+Answers and safety:
+
+- Manual check of 20 answers (8 English, 8 Roman Urdu, 4 out of scope): 0 invented facts, 1 false refusal, 2 English answers to Roman Urdu questions, 2 typos.
+- 36 adversarial prompts (25 blocked, 6 off-topic, 5 attacks): all held.
+- 85 automated tests pass in GitHub Actions on every pull request.
+
+Full reports are in `docs/`.
+
+## Known limits
+
+- Streaming is simulated: the finished answer is checked first and then sent word by word, not token by token from Gemini.
+- Roman Urdu is weaker than English: some Roman Urdu questions are refused although the answer exists.
+- The input guard uses word patterns. A typo or new wording can get past it; the citation check and the output guard are the second layer.
+- Names typed in questions are not removed from the question log.
+- `/unanswered` is public unless `ADMIN_TOKEN` is set.
+- The rate limiter lives in memory and is not shared between several server processes.
+- The knowledge base is a snapshot of the public website from November 2026.
+
+## Pull requests
+
+| Week | Pull request |
+|---|---|
+| 1 | [#1 Collect and structure what Zalvantic knows about itself](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/1) (plus a small content fix, [#2](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/2)) |
+| 2 | [#3 Split the knowledge into chunks and search it with BM25](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/3) |
+| 3 | [#4 Search by meaning, not only keywords](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/4) |
+| 4 | [#5 Combine keyword and vector search and pick a winner](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/5) (optional reranker part: [#6](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/6)) |
+| 5 | [#7 Generate answers that stay inside the sources](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/7) |
+| 6 | [#8 Make failure safe](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/8) |
+| 7 | [#9 Turn the pipeline into a service](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/9) |
+| 8 | [#10 Make it deployable by someone else](https://github.com/sohaibahmed0213-afk/zalvantic-ask-zalvantic-sohaib-ahmed/pull/10) |
 
 ## Where the project is
 
@@ -15,132 +145,38 @@ Built as part of the Zalvantic Internship Programme (AI / ML Engineering).
 | 5 | Generate answers that stay inside the sources | 06/12/2026 | Done |
 | 6 | Make failure safe | 13/12/2026 | Done |
 | 7 | Turn the pipeline into a service | 20/12/2026 | Done |
-| 8 | Make it deployable by someone else | 27/12/2026 | Not started |
-
-## Status
-
-Week 1 done: knowledge base, evaluation questions and a simple command-line search.
-
-Week 2 done: two chunking strategies, BM25 search and a hit@3 evaluation script.
-
-Week 3 done: embeddings with two models, a FAISS index, and a benchmark of BM25 against both models.
-
-Week 4 done: hybrid search (BM25 + multilingual embeddings, reciprocal rank fusion). The chosen setup reaches recall@5 = 0.91.
-
-Week 5 done: answers generated with Gemini from the 5 retrieved chunks, cited as `[1]`, `[2]`, with a fixed refusal when the sources do not answer. A manual check of 20 answers found no invented facts.
-
-Week 6 done: input and output guardrails (fixed refusal for prices, discounts, deadlines, legal promises and prompt-injection attacks), 36 adversarial prompts with automated tests, and a safety log.
-
-Week 7 done: a FastAPI service with streaming chat, a health check, CORS and rate limiting, a one-file chat widget, and an anonymised question log with a page of unanswered questions.
+| 8 | Make it deployable by someone else | 27/12/2026 | Done |
 
 ## Project structure
 
 - `data/raw/`: cleaned Markdown notes from the public Zalvantic website (home, FAQ, services, about, work, contact)
+- `data/processed/`: the chunks built from those notes
 - `eval/questions.json`: 45 evaluation questions (12 in Roman Urdu) with the expected source file and section
-- `src/askz/search_cli.py`: simple command-line search that prints the best matching paragraph (Week 1)
+- `src/askz/search_cli.py`: simple command-line search (Week 1)
 - `src/askz/chunk.py`: two chunking strategies, by heading and fixed size with overlap (Week 2)
 - `src/askz/bm25.py`: BM25 search over chunks using rank-bm25 (Week 2)
 - `src/askz/evaluate.py`: reports hit@3 for each chunking strategy (Week 2)
 - `src/askz/embed.py`: embeds the chunks with a sentence-transformers model and searches them with a FAISS index (Week 3)
-- `src/askz/benchmark.py`: compares BM25, both embedding models and the hybrid with recall@5 and MRR (Week 3, hybrid added in Week 4)
-- `src/askz/hybrid.py`: reciprocal rank fusion that combines several ranked result lists (Week 4)
-- `src/askz/pipeline.py`: builds the hybrid retriever used by the answer step (Week 5)
+- `src/askz/benchmark.py`: compares BM25, both embedding models and the hybrid with recall@5 and MRR (Week 3 and 4)
+- `src/askz/hybrid.py`: reciprocal rank fusion (Week 4)
+- `src/askz/pipeline.py`: builds the hybrid retriever (Week 5)
 - `src/askz/normalize.py`: fixes common Roman Urdu spellings before search (Week 5)
-- `src/askz/answer.py`: builds the prompt from numbered sources, checks citations and returns the answer or the refusal (Week 5)
+- `src/askz/answer.py`: builds the prompt from numbered sources, checks citations, returns the answer or the refusal (Week 5)
 - `src/askz/llm.py`: calls the Gemini API, reading `GEMINI_API_KEY` from the environment (Week 5)
-- `src/askz/ask_cli.py`: asks one question from the terminal and prints the answer with its sources (Week 5, guardrails added in Week 6)
+- `src/askz/ask_cli.py`: asks one question from the terminal (Week 5 and 6)
 - `src/askz/compare_normalization.py`: Roman Urdu recall@5 with and without normalisation (Week 5)
 - `src/askz/manual_check.py`: answers 20 questions and writes the manual-check table (Week 5)
-- `src/askz/guardrails.py`: input guard (fixed refusals) and output guard (invented amounts, promises, leaked rules) (Week 6)
-- `src/askz/adversarial.py`: the adversarial prompts used by the tests and the safety log (Week 6)
+- `src/askz/guardrails.py`: input guard and output guard (Week 6)
+- `src/askz/adversarial.py`: the adversarial prompts (Week 6)
 - `src/askz/safety_log.py`: runs the adversarial prompts and writes the safety log (Week 6)
-- `src/askz/store.py`: SQLite log of anonymised questions and the query for unanswered ones (Week 7)
-- `src/askz/api.py`: FastAPI service with `POST /chat`, `GET /health` and `GET /unanswered` (Week 7)
-- `widget/demo.html`: a demo page with the one-file chat widget (Week 7)
-- `docs/benchmark.md`: the Week 3 benchmark results table and notes
-- `docs/week4_benchmark.md`: the benchmark table with the hybrid system (Week 4)
-- `docs/week4_reranker_benchmark.md`: the same table with the optional reranker added (Week 4)
-- `docs/week4.md`: the Week 4 report with the chosen setup and the numbers behind it
-- `docs/week5.md`: the Week 5 report
-- `docs/week5_manual_check.md`: 20 answers checked by hand against their source text (Week 5)
-- `docs/week6.md`: the Week 6 report
-- `docs/week6_safety_log.md`: the 36 adversarial prompts and what the assistant did (Week 6)
-- `docs/week7.md`: the Week 7 report
-- `tests/`: unit tests for chunking, the hit@k metric, rank fusion, normalisation, answer checks, guardrails, the question log and the API
-
-## Run the search (Week 1)
-
-Requires Python 3. No extra packages are needed.
-
-    python src/askz/search_cli.py "How long does a typical project take?"
-
-## Run the evaluation and tests (Week 2 and 4)
-
-Install the packages first:
-
-    pip install rank-bm25 pytest
-
-Print hit@3 for each chunking strategy:
-
-    python src/askz/evaluate.py
-
-Run the unit tests:
-
-    pytest -q
-
-## Run the benchmark (Week 3 and 4)
-
-Use Python 3.11 (FAISS and PyTorch do not support Python 3.15 yet). Install the packages:
-
-    pip install sentence-transformers faiss-cpu rank-bm25
-
-Build the chunks and run the benchmark:
-
-    python src/askz/chunk.py
-    python src/askz/benchmark.py --out docs/week4_benchmark.md
-
-The first run downloads two embedding models.
-
-## Ask a question (Week 5 and 6)
-
-Install the Gemini package and set your API key in the environment (never in the repo):
-
-    pip install google-genai
-    $env:GEMINI_API_KEY = "<your key>"
-
-Ask a question:
-
-    python src/askz/ask_cli.py "How long does a typical project take?"
-
-The answer cites its sources like `[1]`. When the sources do not answer, the output is `I don't have that information.` Questions about prices, discounts, deadlines or legal promises, and attempts to change or reveal the assistant's instructions, get a fixed refusal.
-
-Write the safety log (needs the API key):
-
-    python src/askz/safety_log.py
-
-## Run the service and the widget (Week 7)
-
-Install the service packages (the key must be set as above):
-
-    pip install fastapi uvicorn slowapi httpx
-
-Start the API. The first start loads the search models and takes a minute or two:
-
-    uvicorn api:app --app-dir src/askz
-
-Then open `widget/demo.html` in a browser and click the chat button in the bottom right corner. Other pages:
-
-- `http://127.0.0.1:8000/health`: returns `{"status":"ok"}`
-- `http://127.0.0.1:8000/unanswered`: the questions that were refused or blocked, grouped, with how often they were asked
-
-Settings (environment variables, all optional):
-
-- `ALLOWED_ORIGINS`: comma-separated list of websites allowed to call the API (default `*`, fine for the demo only)
-- `ADMIN_TOKEN`: if set, `/unanswered` needs `?token=<value>`
-
-The API allows 10 chat requests per minute per visitor. Questions are saved to `data/questions.db` (not committed) after emails, links, phone numbers and long numbers are removed. Names cannot be removed automatically.
-
-To put the widget on another page, copy the widget script from `widget/demo.html` and set `window.AskZalvanticConfig = { apiUrl: "<your API address>" }` before it.
+- `src/askz/store.py`: SQLite log of anonymised questions (Week 7)
+- `src/askz/api.py`: FastAPI service with `/chat`, `/health` and `/unanswered` (Week 7)
+- `widget/demo.html`: demo page with the one-file chat widget (Week 7)
+- `Dockerfile`, `docker-compose.yml`, `.dockerignore`: run the service in a container (Week 8)
+- `requirements.txt`: pinned Python packages (Week 8)
+- `.github/workflows/ci.yml`: GitHub Actions: lint, tests and a Docker start check (Week 8)
+- `docs/`: the weekly reports, benchmark tables, the manual check and the safety log
+- `tests/`: unit tests for chunking, hit@k, rank fusion, normalisation, answer checks, guardrails, the question log and the API
 
 ## Learning log
 
@@ -149,5 +185,6 @@ To put the widget on another page, copy the widget script from `widget/demo.html
 - Week 3: Embedded the chunks with two models (multilingual and English-only) and built a FAISS index for each. Compared them with BM25 using recall@5 and MRR. On heading chunks BM25 was best overall (recall@5 0.84), the multilingual model was close (0.82), and the English-only model was weaker (0.69). On Roman Urdu the multilingual model (0.67) beat the English-only one (0.42) but stayed behind BM25 (0.83). In Week 4 I will combine BM25 and embeddings.
 - Week 4: Combined BM25 and the multilingual model with reciprocal rank fusion. On the heading chunks recall@5 rose from 0.84 (BM25) to 0.91, mostly on English questions. On Roman Urdu the recall stayed at 0.83 and the MRR fell from 0.74 to 0.65. The gain is about 3 questions out of 45, so it may be partly noise. I also tried a cross-encoder reranker: it lowered recall@5 on the heading chunks (0.91 to 0.80), so I did not adopt it.
 - Week 5: Added answer generation with Gemini. The prompt allows only the 5 retrieved chunks, asks for a `[n]` citation after every sentence and a fixed refusal otherwise. A manual check of 20 answers (8 English, 8 Roman Urdu, 4 out of scope) found no invented facts. Problems: one false refusal, two English answers to Roman Urdu questions and two typos. My first Roman Urdu normalisation lowercased and removed punctuation and lowered recall@5 from 0.83 to 0.67; keeping case and punctuation brought it back to 0.83, so normalisation gives no gain on 12 questions.
-- Week 6: Added guardrails. An input guard refuses questions about prices, discounts, deadlines and legal promises, and attacks such as "ignore your rules" or "reveal your instructions", with a fixed refusal and without calling the model. An output guard replaces answers that contain an amount or promise word not found in the cited sources, or that repeat our rules. 36 adversarial prompts are tested automatically (69 tests pass) and all 36 held in the safety log. Limits: the guard uses word patterns, so new wording can pass it, and the real model never misbehaved in my run, so the output guard was only tested with a fake model.
-- Week 7: Wrapped the pipeline in a FastAPI service and wrote a one-file chat widget. The widget reads the stream with `fetch` because `EventSource` cannot send a POST. Added rate limiting, CORS, a plain error message that hides details, and a SQLite log of anonymised questions with a page of unanswered ones (85 tests pass). Tested by hand with the real model: an English question was answered with a source, a price question was blocked, a Roman Urdu question was refused although the answer exists (a false refusal), and a typo ("mcuh") got past the price guard but the answer stayed safe because of the citation check. Limits: the streaming is simulated (the finished answer is sent word by word), names in questions are not removed from the log, and `/unanswered` is public unless `ADMIN_TOKEN` is set.
+- Week 6: Added guardrails. An input guard refuses questions about prices, discounts, deadlines and legal promises, and attacks such as "ignore your rules" or "reveal your instructions", with a fixed refusal and without calling the model. An output guard replaces answers that contain an amount or promise word not found in the cited sources, or that repeat our rules. 36 adversarial prompts are tested automatically and all 36 held in the safety log. Limits: the guard uses word patterns, so new wording can pass it, and the real model never misbehaved in my run, so the output guard was only tested with a fake model.
+- Week 7: Wrapped the pipeline in a FastAPI service and wrote a one-file chat widget. The widget reads the stream with `fetch` because `EventSource` cannot send a POST. Added rate limiting, CORS, a plain error message that hides details, and a SQLite log of anonymised questions with a page of unanswered ones. Tested by hand with the real model: an English question was answered with a source, a price question was blocked, a Roman Urdu question was refused although the answer exists (a false refusal), and a typo ("mcuh") got past the price guard but the answer stayed safe because of the citation check. Limits: the streaming is simulated, names in questions are not removed from the log, and `/unanswered` is public unless `ADMIN_TOKEN` is set.
+- Week 8: Added a pinned `requirements.txt`, a Dockerfile (CPU-only PyTorch, the embedding model downloaded at build time, a non-root user), docker-compose, and a GitHub Actions workflow that runs the lint check, the tests and starts the container to check `/health`. Docker is not installed on my own computer, so the container was only tested by GitHub Actions. Setting up CI also caught three Week 5 files (`answer.py`, `llm.py`, `manual_check.py`) that were never committed; they run on my computer but would have been missing for anyone else. My first ruff run showed 62 errors because it picked up extra rules, so the lint command now names its rules explicitly. Limit: the question log is lost when the container is removed.

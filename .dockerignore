@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+.venv-1
+__pycache__
+*.pyc
+.pytest_cache
+data/questions.db
+docs
+tests
+widget
+.env
+gemini_key.txt

@@ -6,7 +6,7 @@ An AI sales and support assistant that answers client questions about Zalvantic,
 
 Built as part of the Zalvantic Internship Programme (AI / ML Engineering).
 
-**Demo video:** _link added before submission_
+**Demo video:** [Watch the demo on LinkedIn](https://lnkd.in/p/dRcWEH3C)
 
 ## How it works
 

@@ -1,0 +1,10 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # The key is read from your shell or from a local .env file. It is never stored in the repo.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY first}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-*}
+    restart: unless-stopped

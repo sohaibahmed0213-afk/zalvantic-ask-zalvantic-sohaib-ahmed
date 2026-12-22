@@ -5,7 +5,6 @@ import faiss
 from sentence_transformers import SentenceTransformer
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from chunk import load_chunks  # noqa: E402
 
 MODELS = {
     "multilingual": "paraphrase-multilingual-MiniLM-L12-v2",
